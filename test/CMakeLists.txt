@@ -10,6 +10,15 @@ if (ENABLE_CLOUDPINYIN)
 add_executable(testcloudpinyin testcloudpinyin.cpp)
 target_link_libraries(testcloudpinyin Fcitx5::Core Fcitx5::Module::CloudPinyin)
 add_dependencies(testcloudpinyin cloudpinyin copy-addon-cloudpinyin)
+add_executable(testcloudpinyinparser
+    testcloudpinyinparser.cpp
+    ../modules/cloudpinyin/cloudpinyinparser.cpp)
+add_test(NAME testcloudpinyinparser COMMAND testcloudpinyinparser)
+add_executable(testcloudpinyincandidates testcloudpinyincandidates.cpp)
+target_link_libraries(testcloudpinyincandidates
+    Fcitx5::Core Fcitx5::Module::TestFrontend)
+add_dependencies(testcloudpinyincandidates
+    pinyin pinyinhelper cloudpinyin copy-addon copy-addon-cloudpinyin copy-im)
 endif()
 
 add_executable(testpinyinhelper testpinyinhelper.cpp)

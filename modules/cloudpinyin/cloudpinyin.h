@@ -48,7 +48,7 @@ class Backend {
 public:
     FCITX_NODISCARD virtual bool prepareRequest(CurlQueue *queue,
                                                 const std::string &pinyin) = 0;
-    virtual std::string parseResult(CurlQueue *queue) = 0;
+    virtual CloudPinyinCandidates parseResult(CurlQueue *queue) = 0;
     virtual ~Backend() = default;
 };
 
@@ -66,6 +66,8 @@ public:
     }
 
     void request(const std::string &pinyin, CloudPinyinCallback callback);
+    void requestCandidates(const std::string &pinyin,
+                           CloudPinyinCandidatesCallback callback);
     const fcitx::KeyList &toggleKey() const {
         return config_.toggleKey.value();
     }
@@ -78,6 +80,7 @@ public:
 
 private:
     FCITX_ADDON_EXPORT_FUNCTION(CloudPinyin, request);
+    FCITX_ADDON_EXPORT_FUNCTION(CloudPinyin, requestCandidates);
     FCITX_ADDON_EXPORT_FUNCTION(CloudPinyin, toggleKey);
     FCITX_ADDON_EXPORT_FUNCTION(CloudPinyin, resetError);
     std::unique_ptr<FetchThread> thread_;
@@ -85,7 +88,7 @@ private:
     fcitx::EventDispatcher &dispatcher_;
     std::unique_ptr<fcitx::EventSourceIO> event_;
     std::unique_ptr<fcitx::EventSourceTime> resetError_;
-    LRUCache<std::string, std::string> cache_{2048};
+    LRUCache<std::string, CloudPinyinCandidates> cache_{2048};
     std::unordered_map<CloudPinyinBackend, std::unique_ptr<Backend>,
                        fcitx::EnumHash>
         backends_;

@@ -7,6 +7,7 @@
 
 #include "cloudpinyin.h"
 #include "cloudpinyin_public.h"
+#include "cloudpinyinparser.h"
 #include "fetch.h"
 #include <cstdint>
 #include <cstring>
@@ -51,7 +52,7 @@ public:
         return (curl_easy_setopt(queue->curl(), CURLOPT_URL, url.c_str()) ==
                 CURLE_OK);
     }
-    std::string parseResult(CurlQueue *queue) override {
+    CloudPinyinCandidates parseResult(CurlQueue *queue) override {
         const std::string_view result(queue->result().data(),
                                       queue->result().size());
         CLOUDPINYIN_DEBUG() << "Request result: " << result;
@@ -64,7 +65,10 @@ public:
                 hanzi = result.substr(start, end - start);
             }
         }
-        return hanzi;
+        if (hanzi.empty()) {
+            return {};
+        }
+        return {std::move(hanzi)};
     }
 
 private:
@@ -88,20 +92,11 @@ public:
                 CURLE_OK);
     }
 
-    std::string parseResult(CurlQueue *queue) override {
+    CloudPinyinCandidates parseResult(CurlQueue *queue) override {
         const std::string_view result(queue->result().data(),
                                       queue->result().size());
         CLOUDPINYIN_DEBUG() << "Request result: " << result;
-        auto start = result.find("[[\"");
-        std::string hanzi;
-        if (start != std::string::npos) {
-            start += strlen("[[\"");
-            auto end = result.find("\",", start);
-            if (end != std::string::npos && end > start) {
-                hanzi = result.substr(start, end - start);
-            }
-        }
-        return hanzi;
+        return parseBaiduCloudPinyinResult(result);
     }
 };
 
@@ -148,17 +143,33 @@ void CloudPinyin::reloadConfig() {
 
 void CloudPinyin::request(const std::string &pinyin,
                           CloudPinyinCallback callback) {
+    requestCandidates(pinyin, [callback = std::move(callback)](
+                                  const std::string &pinyin,
+                                  const CloudPinyinCandidates &candidates) {
+        callback(pinyin,
+                 candidates.empty() ? std::string() : candidates.front());
+    });
+}
+
+void CloudPinyin::requestCandidates(const std::string &pinyin,
+                                    CloudPinyinCandidatesCallback callback) {
     if (static_cast<int>(pinyin.size()) < config_.minimumLength.value()) {
-        callback(pinyin, "");
+        callback(pinyin, {});
         return;
     }
     if (auto *value = cache_.find(pinyin)) {
-        callback(pinyin, *value);
+        auto candidates = *value;
+        dispatcher_.scheduleWithContext(watch(),
+                                        [callback = std::move(callback), pinyin,
+                                         candidates = std::move(candidates)]() {
+                                            callback(pinyin, candidates);
+                                            return true;
+                                        });
     } else {
         auto backend = config_.backend.value();
         auto iter = backends_.find(backend);
         if (iter == backends_.end() || errorCount_ >= MAX_ERROR) {
-            callback(pinyin, "");
+            callback(pinyin, {});
             return;
         }
         auto *b = iter->second.get();
@@ -177,7 +188,7 @@ void CloudPinyin::request(const std::string &pinyin,
                 queue->setCallback(callback);
                 return true;
             })) {
-            callback(pinyin, "");
+            callback(pinyin, {});
         }
     }
 }
@@ -204,15 +215,13 @@ void CloudPinyin::notifyFinished() {
                 }
             }
 
-            std::string hanzi;
+            CloudPinyinCandidates candidates;
             if (b) {
-                hanzi = b->parseResult(item);
-            } else {
-                hanzi = "";
+                candidates = b->parseResult(item);
             }
-            item->callback()(item->pinyin(), hanzi);
-            if (!hanzi.empty()) {
-                cache_.insert(item->pinyin(), hanzi);
+            item->callback()(item->pinyin(), candidates);
+            if (!candidates.empty()) {
+                cache_.insert(item->pinyin(), candidates);
             }
             item->release();
         }

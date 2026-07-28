@@ -61,7 +61,7 @@ public:
         data_.clear();
         pinyin_.clear();
         // make sure lambda is free'd
-        callback_ = CloudPinyinCallback();
+        callback_ = CloudPinyinCandidatesCallback();
         httpCode_ = 0;
     }
 
@@ -79,8 +79,8 @@ public:
 
     const std::vector<char> &result() { return data_; }
 
-    CloudPinyinCallback callback() { return callback_; }
-    void setCallback(CloudPinyinCallback callback) {
+    CloudPinyinCandidatesCallback callback() { return callback_; }
+    void setCallback(CloudPinyinCandidatesCallback callback) {
         callback_ = std::move(callback);
     }
 
@@ -125,7 +125,7 @@ private:
     long httpCode_ = 0;
     std::vector<char> data_;
     std::string pinyin_;
-    CloudPinyinCallback callback_;
+    CloudPinyinCandidatesCallback callback_;
 };
 
 using SetupRequestCallback = std::function<bool(CurlQueue *)>;

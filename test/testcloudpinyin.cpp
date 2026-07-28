@@ -6,6 +6,7 @@
  */
 #include "cloudpinyin_public.h"
 #include "testdir.h"
+#include <algorithm>
 #include <cassert>
 #include <fcitx-config/rawconfig.h>
 #include <fcitx-utils/event.h>
@@ -16,6 +17,7 @@
 #include <fcitx/addonmanager.h>
 #include <fcitx/instance.h>
 #include <string>
+#include <vector>
 
 int main() {
     fcitx::setupTestingEnvironment(TESTING_BINARY_DIR, {"bin"},
@@ -30,20 +32,24 @@ int main() {
     instance.addonManager().registerDefaultLoader(nullptr);
     fcitx::Log::setLogRule("cloudpinyin=5");
 
-    int returned = 0;
-    instance.eventDispatcher().schedule([&instance, &returned]() {
-        auto callback = [&instance, &returned](const std::string &pinyin,
-                                               const std::string &hanzi) {
+    instance.eventDispatcher().schedule([&instance]() {
+        auto callback = [&instance](const std::string &pinyin,
+                                    const CloudPinyinCandidates &candidates) {
             FCITX_INFO() << "Pinyin: " << pinyin;
-            FCITX_INFO() << "Hanzi: " << hanzi;
-            returned++;
-            if (returned == 1) {
-                instance.exit();
+            for (const auto &candidate : candidates) {
+                FCITX_INFO() << "Candidate: " << candidate;
             }
+            FCITX_ASSERT(std::ranges::find(candidates, "铠侠") !=
+                         candidates.end());
+            instance.exit();
         };
         auto *cloudpinyin = instance.addonManager().addon("cloudpinyin", true);
-        cloudpinyin->call<fcitx::ICloudPinyin::request>("nihao", callback);
-        cloudpinyin->call<fcitx::ICloudPinyin::request>("ceshi", callback);
+        fcitx::RawConfig config;
+        config.setValueByPath("Backend", "Baidu");
+        config.setValueByPath("MinimumPinyinLength", "1");
+        cloudpinyin->setConfig(config);
+        cloudpinyin->call<fcitx::ICloudPinyin::requestCandidates>("kaixia",
+                                                                  callback);
     });
     instance.exec();
 

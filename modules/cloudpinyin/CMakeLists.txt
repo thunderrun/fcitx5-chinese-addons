@@ -1,5 +1,6 @@
 set(CLOUDPINYIN_SOURCES
     cloudpinyin.cpp
+    cloudpinyinparser.cpp
     fetch.cpp
 )
 
@@ -14,4 +15,3 @@ install(FILES "${CMAKE_CURRENT_BINARY_DIR}/cloudpinyin.conf" DESTINATION "${FCIT
 
 fcitx5_export_module(CloudPinyin TARGET cloudpinyin BUILD_INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}" HEADERS cloudpinyin_public.h INSTALL)
 endif()
-

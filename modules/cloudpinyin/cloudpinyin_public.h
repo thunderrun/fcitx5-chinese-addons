@@ -18,12 +18,19 @@
 #include <fcitx/text.h>
 #include <fcitx/userinterface.h>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
+#include <unordered_set>
 #include <utility>
+#include <vector>
 
 using CloudPinyinCallback =
     std::function<void(const std::string &pinyin, const std::string &hanzi)>;
+
+using CloudPinyinCandidates = std::vector<std::string>;
+using CloudPinyinCandidatesCallback = std::function<void(
+    const std::string &pinyin, const CloudPinyinCandidates &candidates)>;
 
 using CloudPinyinSelectedCallback =
     std::function<void(fcitx::InputContext *inputContext,
@@ -32,8 +39,32 @@ using CloudPinyinSelectedCallback =
 FCITX_ADDON_DECLARE_FUNCTION(CloudPinyin, request,
                              void(const std::string &pinyin,
                                   CloudPinyinCallback));
+FCITX_ADDON_DECLARE_FUNCTION(CloudPinyin, requestCandidates,
+                             void(const std::string &pinyin,
+                                  CloudPinyinCandidatesCallback));
 FCITX_ADDON_DECLARE_FUNCTION(CloudPinyin, toggleKey, const fcitx::KeyList &());
 FCITX_ADDON_DECLARE_FUNCTION(CloudPinyin, resetError, void());
+
+class CloudPinyinExtraCandidateWord : public fcitx::CandidateWord {
+public:
+    CloudPinyinExtraCandidateWord(std::string word,
+                                  std::string selectedSentence,
+                                  CloudPinyinSelectedCallback callback)
+        : word_(std::move(word)),
+          selectedSentence_(std::move(selectedSentence)),
+          callback_(std::move(callback)) {
+        setText(fcitx::Text(word_));
+    }
+
+    void select(fcitx::InputContext *inputContext) const override {
+        callback_(inputContext, selectedSentence_, word_);
+    }
+
+private:
+    std::string word_;
+    std::string selectedSentence_;
+    CloudPinyinSelectedCallback callback_;
+};
 
 class CloudPinyinCandidateWord
     : virtual public fcitx::CandidateWord,
@@ -49,13 +80,13 @@ public:
           keep_(keep) {
         // use cloud unicode char
         setText(fcitx::Text("\xe2\x98\x81"));
-        cloudpinyin_->call<fcitx::ICloudPinyin::request>(
+        cloudpinyin_->call<fcitx::ICloudPinyin::requestCandidates>(
             pinyin, [ref = watch()](const std::string &pinyin,
-                                    const std::string &hanzi) {
+                                    const CloudPinyinCandidates &candidates) {
                 FCITX_UNUSED(pinyin);
                 auto *self = ref.get();
                 if (self) {
-                    self->fill(hanzi);
+                    self->fill(candidates);
                 }
             });
         constructor_ = false;
@@ -76,9 +107,12 @@ public:
 private:
     static constexpr long int LOADING_TIME_QUICK_THRESHOLD = 1000;
 
-    void fill(const std::string &hanzi) {
-        setText(fcitx::Text(hanzi));
-        word_ = hanzi;
+    void fill(const CloudPinyinCandidates &candidates) {
+        candidates_ = candidates;
+        if (!candidates_.empty()) {
+            word_ = candidates_.front();
+            setText(fcitx::Text(word_));
+        }
         filled_ = true;
         if (!constructor_) {
             update();
@@ -98,16 +132,44 @@ private:
 
         int idx = -1;
         std::optional<int> dupIndex;
+        std::unordered_set<std::string> existingCandidates;
         for (auto i = 0, e = modifiable->totalSize(); i < e; i++) {
             const auto &candidate = modifiable->candidateFromAll(i);
             if (static_cast<CandidateWord *>(this) == &candidate) {
                 idx = i;
             } else {
+                existingCandidates.insert(candidate.text().toString());
                 if (!dupIndex && word_ == candidate.text().toString()) {
                     dupIndex = i;
                 }
             }
         }
+
+        std::vector<std::string> uniqueCandidates;
+        std::unordered_set<std::string> seenCloudCandidates;
+        for (const auto &candidate : candidates_) {
+            if (!candidate.empty() &&
+                seenCloudCandidates.insert(candidate).second &&
+                !existingCandidates.contains(candidate)) {
+                uniqueCandidates.push_back(candidate);
+            }
+        }
+
+        if (idx >= 0 && !uniqueCandidates.empty()) {
+            word_ = uniqueCandidates.front();
+            setText(fcitx::Text(word_));
+            int insertIndex = idx + 1;
+            for (size_t i = 1; i < uniqueCandidates.size(); i++) {
+                modifiable->insert(
+                    insertIndex++,
+                    std::make_unique<CloudPinyinExtraCandidateWord>(
+                        uniqueCandidates[i], selectedSentence_, callback_));
+            }
+            inputContext->updateUserInterface(
+                fcitx::UserInterfaceComponent::InputPanel);
+            return;
+        }
+
         if (idx >= 0 && (dupIndex || word_.empty())) {
             auto ms =
                 std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -144,6 +206,7 @@ private:
         std::chrono::high_resolution_clock::now();
     bool filled_ = false;
     std::string word_;
+    CloudPinyinCandidates candidates_;
     std::string selectedSentence_;
     fcitx::InputContext *inputContext_;
     bool constructor_ = true;
